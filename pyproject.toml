@@ -1,0 +1,34 @@
+[project]
+name = "machtrans"
+version = "0.1.0"
+description = ""
+authors = [
+    {name = "migo",email = "1695587905@qq.com"}
+]
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "vllm (==0.8.0)",
+    "transformers (==4.51.3)",
+    "python-pptx (>=1.0.2,<2.0.0)"
+]
+
+[tool.poetry]
+packages = [{include = "machtrans", from = "src"}]
+
+[[tool.poetry.source]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+priority = "primary"
+
+
+[tool.poetry.group.dev.dependencies]
+setuptools = "^80.9.0"
+wheel = "^0.45.1"
+packaging = "^25.0"
+ninja = "^1.11.1.4"
+cmake = "^4.0.3"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
