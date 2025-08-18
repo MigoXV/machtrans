@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, List, Tuple, Dict
 
+import pandas as pd
 from openai import AsyncOpenAI
 from pptx import Presentation
 from tqdm import tqdm
@@ -19,8 +21,6 @@ from machtrans.pptx.replace import replace
 # - 遵循你的偏好：Pathlib、无 argparse、功能集中到函数里，最后用 if __name__ == "__main__" 调用。
 
 
-
-
 # ===== 可调参数（用环境变量覆盖）=====
 TARGET_LANG = os.getenv("TRANSLATE_TARGET_LANG", "fr")  # 目标语言：fr / en / de / ...
 MODEL = os.getenv(
@@ -32,9 +32,24 @@ RETRY_BASE_DELAY = float(os.getenv("TRANSLATE_RETRY_BASE_DELAY", "10"))  # 初�
 # 单线程异步并发限制（同时起飞的请求数）；若要更猛可适当调大
 MAX_CONCURRENCY = int(os.getenv("TRANSLATE_MAX_CONCURRENCY", "32"))
 
+# 统计结果 TSV 输出路径（默认写到输出目录下）。
+STATS_TSV_NAME = os.getenv("TRANSLATE_STATS_TSV", "translation_stats.tsv")
+
 # ===== OpenAI 兼容服务配置 =====
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.siliconflow.cn/v1")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")  # 建议用环境变量传入
+
+
+# ====== 中文字符计数工具 ======
+# 覆盖 CJK 基本/扩展区 & 常用标点；如需更严谨可再扩展其它区段
+_CN_CHAR_PATTERN = re.compile(
+    r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]"
+)
+
+def count_cn_chars(text: str) -> int:
+    if not text:
+        return 0
+    return len(_CN_CHAR_PATTERN.findall(text))
 
 
 def _lang_name(code: str) -> str:
@@ -143,12 +158,19 @@ def batched(seq, n: int):
         yield buf
 
 
-async def translate_ppt_async(in_path: Path, out_path: Path):
-    # 读取 PPT
+async def translate_ppt_async(in_path: Path, out_path: Path) -> Dict[str, int]:
+    """翻译单个 PPT 并返回统计信息。
+    返回: {"slides": n_slides, "paragraphs": n_paras, "cn_chars": cn_chars}
+    """
     prs = Presentation(in_path)
 
-    # False: 不过滤“空段/占位”，与现有实现对齐（如需可改）
+    # False: 不过滤“空段/占位”，与现有实现对齐
     items: List[Tuple[int, int, int, object]] = list(get_paragraph_itr(prs, False))
+
+    # 统计中文字符（按原文计）
+    cn_chars = 0
+    for (_, _, _, p) in items:
+        cn_chars += count_cn_chars(getattr(p, "text", "") or "")
 
     # 单 Async 客户端；底层用一个事件循环，无多线程
     client = AsyncOpenAI(base_url=OPENAI_BASE_URL, api_key=OPENAI_API_KEY)
@@ -168,7 +190,7 @@ async def translate_ppt_async(in_path: Path, out_path: Path):
 
         # 顺序写回；保持与段落一一对应
         for (si, shpi, pi, p_in), new_text in zip(batch, results):
-            input_text = p_in.text.strip()
+            input_text = (p_in.text or "").strip()
             if not input_text:
                 continue
             tqdm.write(f"old | {p_in.text} | new | {new_text}")
@@ -179,26 +201,35 @@ async def translate_ppt_async(in_path: Path, out_path: Path):
     prs.save(out_path)
     bar.close()
 
+    return {
+        "slides": len(prs.slides),
+        "paragraphs": len(items),
+        "cn_chars": cn_chars,
+    }
 
-def translate_single_pptx(in_path: Path, out_path: Path):
-    # I/O 路径（可改）
-    # in_path = Path("data-bin/2025-0813/机械基础.pptx")
-    # out_path = Path("data-bin/2025-0813/机械基础_edited_async.pptx")
 
+def translate_single_pptx(in_path: Path, out_path: Path) -> Dict[str, int]:
     # 环境健壮性检查：提醒未配置 API KEY
     if not OPENAI_API_KEY:
         tqdm.write("[Warn] OPENAI_API_KEY 为空，请通过环境变量配置 API Key！")
 
     # 跑异步主流程
-    asyncio.run(translate_ppt_async(in_path, out_path))
+    stats = asyncio.run(translate_ppt_async(in_path, out_path))
     print(f"完成：{out_path}")
+    return stats
 
 
 async def translate_single_pptx_async(
     client: AsyncOpenAI, in_path: Path, out_path: Path
-):
+) -> Dict[str, int]:
     prs = Presentation(in_path)
     items = list(get_paragraph_itr(prs, False))
+
+    # 统计中文字符（按原文计）
+    cn_chars = 0
+    for (_, _, _, p) in items:
+        cn_chars += count_cn_chars(getattr(p, "text", "") or "")
+
     sem = asyncio.Semaphore(MAX_CONCURRENCY)
     bar = tqdm(total=len(items), desc=f"{in_path.name}", leave=False)
 
@@ -216,24 +247,51 @@ async def translate_single_pptx_async(
     prs.save(out_path)
     bar.close()
 
+    return {
+        "slides": len(prs.slides),
+        "paragraphs": len(items),
+        "cn_chars": cn_chars,
+    }
 
-async def translate_dir_async(input_dir: Path, output_dir: Path):
+
+async def translate_dir_async(input_dir: Path, output_dir: Path) -> pd.DataFrame:
     output_dir.mkdir(parents=True, exist_ok=True)
     pptx_files = sorted(input_dir.glob("*.pptx"))
+
+    rows: List[Dict[str, Any]] = []
+
     async with AsyncOpenAI(base_url=OPENAI_BASE_URL, api_key=OPENAI_API_KEY) as client:
         for pptx_file in tqdm(pptx_files, desc="Translating PPTX files", leave=False):
             out_path = output_dir / pptx_file.name
-            await translate_single_pptx_async(client, pptx_file, out_path)
+            stats = await translate_single_pptx_async(client, pptx_file, out_path)
+            rows.append(
+                {
+                    "file": pptx_file.name,
+                    "slides": stats["slides"],
+                    "paragraphs": stats["paragraphs"],
+                    "cn_chars": stats["cn_chars"],
+                }
+            )
+
+    df = pd.DataFrame(rows, columns=["file", "slides", "paragraphs", "cn_chars"]).sort_values("file")
+    # 写 TSV 到输出目录
+    tsv_path = output_dir / STATS_TSV_NAME
+    df.to_csv(tsv_path, sep="\t", index=False)
+    tqdm.write(f"[Info] Wrote stats TSV -> {tsv_path}")
+    return df
 
 
-def translate_dir(input_dir: Path, output_dir: Path):
+def translate_dir(input_dir: Path, output_dir: Path) -> pd.DataFrame:
     if not OPENAI_API_KEY:
         tqdm.write("[Warn] OPENAI_API_KEY 为空，请通过环境变量配置 API Key！")
-    asyncio.run(translate_dir_async(input_dir, output_dir))
+    return asyncio.run(translate_dir_async(input_dir, output_dir))
 
 
 if __name__ == "__main__":
     # translate_single_pptx()
     input_dir = Path("data-bin/2025-0818/cn")
     output_dir = Path("data-bin/2025-0818/fr")
-    translate_dir(input_dir, output_dir)
+    df = translate_dir(input_dir, output_dir)
+    # 控制台预览前几行
+    with pd.option_context('display.max_columns', None, 'display.width', 200):
+        print(df.head())
