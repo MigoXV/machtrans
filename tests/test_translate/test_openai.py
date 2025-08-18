@@ -234,6 +234,6 @@ def translate_dir(input_dir: Path, output_dir: Path):
 
 if __name__ == "__main__":
     # translate_single_pptx()
-    input_dir = Path("data-bin/2025-0813/cn")
-    output_dir = Path("data-bin/2025-0813/fr")
+    input_dir = Path("data-bin/2025-0818/cn")
+    output_dir = Path("data-bin/2025-0818/fr")
     translate_dir(input_dir, output_dir)
