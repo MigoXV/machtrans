@@ -59,34 +59,19 @@ def extract_all_text(pptx_path: Path) -> pd.DataFrame:
 def get_paragraph_itr(
     prs: Presentation, disable_tqdm: bool = True
 ) -> Iterator[Tuple[int, int, int, _Paragraph]]:
-    """从 PPTX 文件中提取所有文本内容。
-
-    Args:
-        pptx_path (Path): PPTX 文件路径。
-
-    Returns:
-        pd.DataFrame: 包含所有提取文本的 DataFrame。
     """
-
-    df = pd.DataFrame(columns=["slide", "shape_id", "para", "level", "text"])
-    # 遍历每张幻灯片
+    依次 yield (slide_idx, shape_idx, para_idx, paragraph)。
+    shape_idx 用 enumerate 生成的顺序编号；如需真正的 shape_id，
+    可以改成 getattr(shp, "shape_id", -1)。
+    """
     slides_bar = tqdm(
         prs.slides, desc="Processing Slides", leave=False, disable=disable_tqdm
     )
     for si, slide in enumerate(slides_bar):
-        # 遍历幻灯片中的所有形状（包括分组形状）
-        shape_bar = tqdm(
-            slide.shapes, desc="Processing Shapes", leave=False, disable=disable_tqdm
-        )
-        for shpi, shp in iter_shapes(enumerate(shape_bar)):
+        # 直接递归扁平化所有形状
+        flat_shapes = list(iter_shapes(slide.shapes))
+        for shpi, shp in enumerate(flat_shapes):
             if not hasattr(shp, "text_frame"):
                 continue
-            # 遍历文本框中的段落
-            paragraph_bar = tqdm(
-                shp.text_frame.paragraphs,
-                desc="Processing Paragraphs",
-                leave=False,
-                disable=disable_tqdm,
-            )
-            for pi, p in enumerate(paragraph_bar):
-                yield (si, shpi, pi, p)
+            for pi, p in enumerate(shp.text_frame.paragraphs):
+                yield si, shpi, pi, p

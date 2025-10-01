@@ -289,8 +289,8 @@ def translate_dir(input_dir: Path, output_dir: Path) -> pd.DataFrame:
 
 if __name__ == "__main__":
     # translate_single_pptx()
-    input_dir = Path("data-bin/2025-0818/cn")
-    output_dir = Path("data-bin/2025-0818/fr")
+    input_dir = Path("data-bin/2025-08-31/cn")
+    output_dir = Path("data-bin/2025-08-31/fr")
     df = translate_dir(input_dir, output_dir)
     # 控制台预览前几行
     with pd.option_context('display.max_columns', None, 'display.width', 200):
