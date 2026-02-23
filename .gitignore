@@ -1,4 +1,11 @@
 # ---> Python
+*.xls
+*.xlsx
+*.ppt
+*.pptx
+*.doc
+*.docx
+*.pdf
 
 data-bin/
 model-bin/

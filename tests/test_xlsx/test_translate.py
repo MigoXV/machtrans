@@ -11,6 +11,10 @@ from tqdm import tqdm
 
 client = openai.AsyncOpenAI()
 
+FORCED_TRANSLATION_RULES = {
+    "ml": "延米",
+}
+
 COMMON_UNIT_PATTERN = re.compile(
     r"""
     ^\s*
@@ -47,6 +51,13 @@ def _normalize_for_compare(text: str) -> str:
     return " ".join(text.strip().split())
 
 
+def _match_forced_translation(text: str) -> str | None:
+    normalized = text.strip().lower()
+    if not normalized:
+        return None
+    return FORCED_TRANSLATION_RULES.get(normalized)
+
+
 def _is_common_unit_text(text: str) -> bool:
     s = text.strip()
     if not s:
@@ -68,6 +79,10 @@ async def _response_text_or_raise(response, err_msg: str) -> str:
 
 
 async def translate(text: str, context_prompt: str) -> str:
+    forced_translation = _match_forced_translation(text)
+    if forced_translation is not None:
+        return f"{text}\n\n{forced_translation}"
+
     if _is_common_unit_text(text):
         return text
 
