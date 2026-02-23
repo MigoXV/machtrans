@@ -79,9 +79,7 @@ def _is_common_unit_text(text: str) -> bool:
     if not tokens:
         return False
 
-    has_digits_or_unit_symbols = any(
-        ch.isdigit() or ch in "%°/×x*-+<>~≈" for ch in s
-    )
+    has_digits_or_unit_symbols = any(ch.isdigit() or ch in "%°/×x*-+<>~≈" for ch in s)
     looks_like_spaced_abbrev_units = all(
         re.fullmatch(r"[a-zA-ZΩμµ]+", t) and len(t) <= 3 for t in tokens
     )
@@ -111,27 +109,15 @@ async def _stream_response_text_or_raise(
     print(header, flush=True)
     parts: list[str] = []
     final_text: str | None = None
-
-    if hasattr(stream, "__aiter__"):
-        async for event in stream:
-            event_type = getattr(event, "type", None)
-            if event_type == "response.output_text.delta":
-                delta = getattr(event, "delta", "")
-                if delta:
-                    parts.append(delta)
-                    print(delta, end="", flush=True)
-            elif event_type == "response.output_text.done":
-                final_text = getattr(event, "text", None) or final_text
-    else:
-        for event in stream:
-            event_type = getattr(event, "type", None)
-            if event_type == "response.output_text.delta":
-                delta = getattr(event, "delta", "")
-                if delta:
-                    parts.append(delta)
-                    print(delta, end="", flush=True)
-            elif event_type == "response.output_text.done":
-                final_text = getattr(event, "text", None) or final_text
+    async for event in stream:
+        event_type = getattr(event, "type", None)
+        if event_type == "response.output_text.delta":
+            delta = getattr(event, "delta", "")
+            if delta:
+                parts.append(delta)
+                print(delta, end="", flush=True)
+        elif event_type == "response.output_text.done":
+            final_text = getattr(event, "text", None) or final_text
 
     print("", flush=True)
 
@@ -360,7 +346,9 @@ async def translate_xlsx(
 
             cells_to_translate.append(cell)
 
-    context_prompt = await build_translation_context(input_file, sheet_name, cells_to_translate)
+    context_prompt = await build_translation_context(
+        input_file, sheet_name, cells_to_translate
+    )
     translation_cache: dict[str, str] = {}
     inflight_translations: dict[str, asyncio.Task[str]] = {}
     cache_lock = asyncio.Lock()
