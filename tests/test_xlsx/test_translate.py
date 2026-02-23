@@ -213,7 +213,7 @@ def auto_fit_row_heights(ws) -> None:
 
 
 async def translate_xlsx(
-    input_file: str, sheet_name: str, output_file: str = "output.xlsx"
+    input_file: str, sheet_name: str, output_file: str = "output2.xlsx"
 ) -> None:
     wb = load_workbook(input_file, data_only=False)
     ws = wb[sheet_name]
@@ -245,12 +245,45 @@ async def translate_xlsx(
             cells_to_translate.append(cell)
 
     context_prompt = await build_translation_context(input_file, sheet_name, cells_to_translate)
+    translation_cache: dict[str, str] = {}
+    inflight_translations: dict[str, asyncio.Task[str]] = {}
+    cache_lock = asyncio.Lock()
+
+    async def _translate_cached(text: str) -> tuple[str, bool]:
+        async with cache_lock:
+            cached = translation_cache.get(text)
+            if cached is not None:
+                return cached, True
+
+            inflight = inflight_translations.get(text)
+            if inflight is None:
+                inflight = asyncio.create_task(translate(text, context_prompt))
+                inflight_translations[text] = inflight
+                created = True
+            else:
+                created = False
+
+        try:
+            result = await inflight
+        except Exception:
+            async with cache_lock:
+                if inflight_translations.get(text) is inflight:
+                    inflight_translations.pop(text, None)
+            raise
+
+        async with cache_lock:
+            translation_cache[text] = result
+            if inflight_translations.get(text) is inflight:
+                inflight_translations.pop(text, None)
+
+        return result, (not created)
 
     async def _translate_cell(cell) -> None:
         async with semaphore:
-            translated_value = await translate(cell.value, context_prompt)
+            translated_value, from_cache = await _translate_cached(cell.value)
             cell.value = translated_value
-            tqdm.write(f"[{cell.coordinate}] {translated_value}")
+            cache_tag = "[cache] " if from_cache else ""
+            tqdm.write(f"[{cell.coordinate}] {cache_tag}{translated_value}")
 
     tasks = [asyncio.create_task(_translate_cell(cell)) for cell in cells_to_translate]
     for task in tqdm(asyncio.as_completed(tasks), total=len(tasks), desc="翻译中"):
