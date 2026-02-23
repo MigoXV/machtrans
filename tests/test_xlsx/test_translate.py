@@ -13,6 +13,8 @@ client = openai.AsyncOpenAI()
 
 FORCED_TRANSLATION_RULES = {
     "ml": "延米",
+    "UNITE": "单位",
+    "Forfait": "包干价",
 }
 
 COMMON_UNIT_PATTERN = re.compile(
@@ -51,6 +53,11 @@ def _normalize_for_compare(text: str) -> str:
     return " ".join(text.strip().split())
 
 
+def _format_bilingual_output(source_text: str, translated_text: str) -> str:
+    # 保证原文与译文之间恰好一个换行符分隔
+    return f"{source_text.rstrip('\r\n')}\n{translated_text}"
+
+
 def _match_forced_translation(text: str) -> str | None:
     normalized = text.strip().lower()
     if not normalized:
@@ -81,7 +88,7 @@ async def _response_text_or_raise(response, err_msg: str) -> str:
 async def translate(text: str, context_prompt: str) -> str:
     forced_translation = _match_forced_translation(text)
     if forced_translation is not None:
-        return f"{text}\n\n{forced_translation}"
+        return _format_bilingual_output(text, forced_translation)
 
     if _is_common_unit_text(text):
         return text
@@ -97,7 +104,7 @@ async def translate(text: str, context_prompt: str) -> str:
     if _normalize_for_compare(translated) == _normalize_for_compare(text):
         return text
 
-    return f"{text}\n\n{translated}"
+    return _format_bilingual_output(text, translated)
 
 
 def _chunk_lines(lines: list[str], max_chars: int = 12000) -> list[str]:
