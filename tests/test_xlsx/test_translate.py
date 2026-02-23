@@ -11,8 +11,22 @@ client = openai.AsyncOpenAI()
 
 
 async def translate(text: str) -> str:
-    # 替换为你的翻译逻辑
-    return text + "\n\n" + text + "_translated"
+    response = await client.responses.create(
+        model="gpt-5-nano",
+        instructions=(
+            "你是专业翻译。将用户提供的法语文本翻译成简体中文。"
+            "只输出中文译文，不要解释，不要加引号，不要重复原文。"
+            "尽量保留原有语气、格式、换行。"
+        ),
+        input=text,
+        text={"format": {"type": "text"}},
+    )
+
+    translated = (response.output_text or "").strip()
+    if not translated:
+        raise RuntimeError("翻译失败：模型未返回可用文本")
+
+    return f"{text}\n\n{translated}"
 
 
 def _estimate_lines(text: str, cell_width: float, font_size: float) -> int:
