@@ -1,4 +1,5 @@
 import asyncio
+import json
 import math
 import os
 import re
@@ -13,27 +14,19 @@ client = openai.AsyncOpenAI()
 
 FORCED_TRANSLATION_RULES = {
     "ml": "延米",
-    "UNITE": "单位",
-    "Forfait": "包干价",
+    "unite": "单位",
+    "forfait": "包干价",
 }
+DYNAMIC_RULES: dict[str, str] = {}
 
-COMMON_UNIT_PATTERN = re.compile(
-    r"""
-    ^\s*
-    [<>~≈]?\s*
-    (?:
-        (?:[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)                     # mm, kg, %, °C
-        |
-        (?:[-+]?\d+(?:[.,]\d+)?)
-        (?:\s*[xX×*/-]\s*[-+]?\d+(?:[.,]\d+)?)*                       # 10x20 / 10-20
-        \s*
-        (?:[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)                     # 220V, 50Hz, 1.5kg
-        (?:\s*/\s*[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)*             # km/h
-    )
-    \s*$
-    """,
-    re.VERBOSE,
-)
+NO_TRANSLATE_UNIT_CACHE = {
+    "m2",
+    "m3",
+    "ml",
+    "m3/km",
+    "m3.km",
+}
+NO_TRANSLATE_CODE_PATTERN = re.compile(r"^\d+[A-Z]\d+$")
 
 
 def _build_translate_instructions(context_prompt: str) -> str:
@@ -65,30 +58,62 @@ def _match_forced_translation(text: str) -> str | None:
     return FORCED_TRANSLATION_RULES.get(normalized)
 
 
+def _match_dynamic_translation(text: str) -> str | None:
+    normalized = text.strip().lower()
+    if not normalized:
+        return None
+    return DYNAMIC_RULES.get(normalized)
+
+
+def _match_translation_rule(text: str) -> str | None:
+    # 固定规则优先于动态规则
+    return _match_forced_translation(text) or _match_dynamic_translation(text)
+
+
+def _parse_context_and_dynamic_rules_strict(payload_text: str) -> tuple[str, dict[str, str]]:
+    data = json.loads(payload_text)
+    if not isinstance(data, dict):
+        raise ValueError("上下文合并输出必须是 JSON object")
+
+    if "context_prompt" not in data or "dynamic_rules" not in data:
+        raise ValueError("JSON 必须包含 context_prompt 和 dynamic_rules 字段")
+
+    context_prompt = data["context_prompt"]
+    raw_rules = data["dynamic_rules"]
+
+    if not isinstance(context_prompt, str) or not context_prompt.strip():
+        raise ValueError("context_prompt 必须是非空字符串")
+    if not isinstance(raw_rules, list):
+        raise ValueError("dynamic_rules 必须是数组")
+
+    dynamic_rules: dict[str, str] = {}
+    for i, item in enumerate(raw_rules, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"dynamic_rules[{i}] 必须是对象")
+        if "source" not in item or "target" not in item:
+            raise ValueError(f"dynamic_rules[{i}] 必须包含 source/target")
+        src = item["source"]
+        dst = item["target"]
+        if not isinstance(src, str) or not isinstance(dst, str):
+            raise ValueError(f"dynamic_rules[{i}] 的 source/target 必须是字符串")
+        key = src.strip().lower()
+        val = dst.strip()
+        if not key or not val:
+            raise ValueError(f"dynamic_rules[{i}] 的 source/target 不能为空")
+        dynamic_rules[key] = val
+
+    return context_prompt.strip(), dynamic_rules
+
+
 def _is_common_unit_text(text: str) -> bool:
     s = text.strip()
     if not s:
         return False
 
-    if COMMON_UNIT_PATTERN.match(s):
+    if s.lower() in NO_TRANSLATE_UNIT_CACHE:
         return True
 
-    # 允许带空格的单位组合，例如 "220 V / 50 Hz"
-    # 但要避免把普通短句（纯字母+空格）压缩后误判成单位。
-    tokens = [t for t in re.split(r"\s+", s) if t]
-    if not tokens:
-        return False
-
-    has_digits_or_unit_symbols = any(ch.isdigit() or ch in "%°/×x*-+<>~≈" for ch in s)
-    looks_like_spaced_abbrev_units = all(
-        re.fullmatch(r"[a-zA-ZΩμµ]+", t) and len(t) <= 3 for t in tokens
-    )
-
-    if not (has_digits_or_unit_symbols or looks_like_spaced_abbrev_units):
-        return False
-
-    compact = re.sub(r"\s+", "", s)
-    return bool(COMMON_UNIT_PATTERN.match(compact))
+    return bool(NO_TRANSLATE_CODE_PATTERN.fullmatch(s))
 
 
 async def _response_text_or_raise(response, err_msg: str) -> str:
@@ -128,9 +153,9 @@ async def _stream_response_text_or_raise(
 
 
 async def translate(text: str, context_prompt: str) -> str:
-    forced_translation = _match_forced_translation(text)
-    if forced_translation is not None:
-        return _format_bilingual_output(text, forced_translation)
+    rule_translation = _match_translation_rule(text)
+    if rule_translation is not None:
+        return _format_bilingual_output(text, rule_translation)
 
     if _is_common_unit_text(text):
         return text
@@ -171,7 +196,7 @@ def _chunk_lines(lines: list[str], max_chars: int = 12000) -> list[str]:
 
 async def build_translation_context(
     input_file: str, sheet_name: str, cells_to_translate: list
-) -> str:
+) -> tuple[str, dict[str, str]]:
     file_name = Path(input_file).name if input_file else ""
     lines = []
     for cell in cells_to_translate:
@@ -181,7 +206,7 @@ async def build_translation_context(
         lines.append(f"[{cell.coordinate}] {text}")
 
     if not lines:
-        return ""
+        return "", {}
 
     chunks = _chunk_lines(lines, max_chars=12000)
     tqdm.write(
@@ -213,33 +238,56 @@ async def build_translation_context(
         )
         chunk_summaries.append(chunk_summary)
 
-    if len(chunk_summaries) == 1:
-        final_context = chunk_summaries[0]
-    else:
-        final_context = await _stream_response_text_or_raise(
-            header="\n[上下文摘要合并]",
+    merge_input = (
+        f"文件名: {file_name}\n"
+        f"工作表: {sheet_name}\n\n"
+        "以下是分块摘要，请合并去重：\n\n"
+        + "\n\n".join(
+            f"## 摘要{i}\n{summary}" for i, summary in enumerate(chunk_summaries, start=1)
+        )
+    )
+    merge_instructions = (
+        "你在合并多个（或单个）Excel翻译上下文摘要，用于指导后续法语->中文逐单元格翻译。"
+        "必须只输出合法 JSON，不能输出 markdown、代码块、解释、前后缀文本。"
+        "输出必须能被 Python json.loads 直接解析。"
+        '固定结构：{"context_prompt":"...","dynamic_rules":[{"source":"法语","target":"中文"}]}。'
+        "其中 context_prompt 为简洁可执行的翻译指导（主题/风格/判定原则）；"
+        "dynamic_rules 为常见术语/缩写/短语的推荐译法（优先 10-30 项）。"
+        "如果术语不足，也必须返回空数组。"
+    )
+
+    final_context = ""
+    dynamic_rules: dict[str, str] = {}
+    for attempt in range(1, 4):
+        final_payload = await _stream_response_text_or_raise(
+            header=f"\n[上下文摘要合并 尝试 {attempt}/3]",
             err_msg="上下文合并失败：未返回文本",
             model="gpt-5-nano",
-            instructions=(
-                "你在合并多个Excel翻译上下文摘要，用于指导后续法语->中文逐单元格翻译。"
-                "输出最终版本的中文系统提示补充，要求紧凑、可执行。"
-                "必须包含：文档主题、术语表（法语->中文，优先10-30项）、风格要求、"
-                "对单词/短语/缩写的判定原则。控制在800字以内。"
-            ),
-            input=(
-                f"文件名: {file_name}\n"
-                f"工作表: {sheet_name}\n\n"
-                "以下是分块摘要，请合并去重：\n\n"
-                + "\n\n".join(
-                    f"## 摘要{i}\n{summary}"
-                    for i, summary in enumerate(chunk_summaries, start=1)
-                )
-            ),
+            instructions=merge_instructions,
+            input=merge_input,
             text={"format": {"type": "text"}},
         )
+        try:
+            final_context, dynamic_rules = _parse_context_and_dynamic_rules_strict(
+                final_payload
+            )
+            break
+        except Exception as e:
+            tqdm.write(f"上下文合并 JSON 解析失败（第 {attempt}/3 次）: {e}")
+            if attempt == 3:
+                raise RuntimeError(
+                    "上下文合并失败：模型未按要求输出可 json.loads 的严格 JSON"
+                ) from e
 
     tqdm.write("翻译上下文总结完成")
-    return final_context
+    if dynamic_rules:
+        preview = ", ".join(
+            f"{k}->{v}" for k, v in list(dynamic_rules.items())[:10]
+        )
+        tqdm.write(f"动态术语规则 {len(dynamic_rules)} 条: {preview}")
+    else:
+        tqdm.write("动态术语规则 0 条")
+    return final_context, dynamic_rules
 
 
 def _estimate_lines(text: str, cell_width: float, font_size: float) -> int:
@@ -346,9 +394,11 @@ async def translate_xlsx(
 
             cells_to_translate.append(cell)
 
-    context_prompt = await build_translation_context(
+    context_prompt, dynamic_rules = await build_translation_context(
         input_file, sheet_name, cells_to_translate
     )
+    DYNAMIC_RULES.clear()
+    DYNAMIC_RULES.update(dynamic_rules)
     translation_cache: dict[str, str] = {}
     inflight_translations: dict[str, asyncio.Task[str]] = {}
     cache_lock = asyncio.Lock()
