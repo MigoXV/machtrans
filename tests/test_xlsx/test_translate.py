@@ -107,8 +107,10 @@ async def translate_xlsx(
     wb = load_workbook(input_file, data_only=False)
     ws = wb[sheet_name]
 
-    rows = list(ws.iter_rows())
-    for row in tqdm(rows, desc="翻译中"):
+    semaphore = asyncio.Semaphore(40)
+    cells_to_translate = []
+
+    for row in ws.iter_rows():
         for cell in row:
             value = cell.value
 
@@ -129,7 +131,17 @@ async def translate_xlsx(
                 # 只在左上角才有值，其它本身是None
                 pass
 
-            cell.value = await translate(value)
+            cells_to_translate.append(cell)
+
+    async def _translate_cell(cell) -> None:
+        async with semaphore:
+            translated_value = await translate(cell.value)
+            cell.value = translated_value
+            tqdm.write(f"[{cell.coordinate}] {translated_value}")
+
+    tasks = [asyncio.create_task(_translate_cell(cell)) for cell in cells_to_translate]
+    for task in tqdm(asyncio.as_completed(tasks), total=len(tasks), desc="翻译中"):
+        await task
 
     auto_fit_row_heights(ws)
     wb.save(output_file)
