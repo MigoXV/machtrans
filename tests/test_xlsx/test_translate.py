@@ -2,6 +2,7 @@ import asyncio
 import math
 import os
 import unicodedata
+from pathlib import Path
 
 import openai
 from openpyxl import load_workbook
@@ -10,23 +11,133 @@ from tqdm import tqdm
 client = openai.AsyncOpenAI()
 
 
-async def translate(text: str) -> str:
+def _build_translate_instructions(context_prompt: str) -> str:
+    base = (
+        "你是专业翻译。将用户提供的法语文本翻译成简体中文。"
+        "只输出中文译文，不要解释，不要加引号，不要重复原文。"
+        "尽量保留原有语气、格式、换行。"
+        "如果单元格只有一个词、缩写或短语，请结合提供的文档上下文选择最贴切译法，"
+        "并在全文中保持术语一致。"
+    )
+    if not context_prompt:
+        return base
+    return f"{base}\n\n以下是基于文件名与全文提炼的翻译上下文（优先参考）：\n{context_prompt}"
+
+
+async def _response_text_or_raise(response, err_msg: str) -> str:
+    text = (response.output_text or "").strip()
+    if not text:
+        raise RuntimeError(err_msg)
+    return text
+
+
+async def translate(text: str, context_prompt: str) -> str:
     response = await client.responses.create(
         model="gpt-5-nano",
-        instructions=(
-            "你是专业翻译。将用户提供的法语文本翻译成简体中文。"
-            "只输出中文译文，不要解释，不要加引号，不要重复原文。"
-            "尽量保留原有语气、格式、换行。"
-        ),
+        instructions=_build_translate_instructions(context_prompt),
         input=text,
         text={"format": {"type": "text"}},
     )
 
-    translated = (response.output_text or "").strip()
-    if not translated:
-        raise RuntimeError("翻译失败：模型未返回可用文本")
+    translated = await _response_text_or_raise(response, "翻译失败：模型未返回可用文本")
 
     return f"{text}\n\n{translated}"
+
+
+def _chunk_lines(lines: list[str], max_chars: int = 12000) -> list[str]:
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+
+    for line in lines:
+        line_len = len(line) + 1
+        if current and current_len + line_len > max_chars:
+            chunks.append("\n".join(current))
+            current = []
+            current_len = 0
+        current.append(line)
+        current_len += line_len
+
+    if current:
+        chunks.append("\n".join(current))
+
+    return chunks
+
+
+async def build_translation_context(
+    input_file: str, sheet_name: str, cells_to_translate: list
+) -> str:
+    file_name = Path(input_file).name if input_file else ""
+    lines = []
+    for cell in cells_to_translate:
+        text = str(cell.value).strip()
+        if not text:
+            continue
+        lines.append(f"[{cell.coordinate}] {text}")
+
+    if not lines:
+        return ""
+
+    chunks = _chunk_lines(lines, max_chars=12000)
+    tqdm.write(
+        f"开始生成翻译上下文：文件={file_name or '(unknown)'}，sheet={sheet_name}，"
+        f"文本单元格={len(lines)}，摘要分块={len(chunks)}"
+    )
+
+    chunk_summaries: list[str] = []
+    for idx, chunk in enumerate(tqdm(chunks, desc="总结上下文"), start=1):
+        response = await client.responses.create(
+            model="gpt-5-nano",
+            instructions=(
+                "你在为Excel法语->中文批量翻译构建上下文。"
+                "请根据给定文件名、工作表名和文本片段，输出简洁中文总结，帮助后续翻译单词/短语。"
+                "重点输出：1) 文档主题/场景 2) 常见术语及推荐译法（法语->中文）"
+                "3) 缩写/专有名词处理建议 4) 翻译风格（正式/技术/营销等）。"
+                "不要复述全部原文，控制在400字以内。"
+            ),
+            input=(
+                f"文件名: {file_name}\n"
+                f"工作表: {sheet_name}\n"
+                f"片段进度: {idx}/{len(chunks)}\n\n"
+                "以下是该Excel中的法语单元格文本片段：\n"
+                f"{chunk}"
+            ),
+            text={"format": {"type": "text"}},
+        )
+        chunk_summary = await _response_text_or_raise(
+            response, f"上下文总结失败：第 {idx} 块未返回文本"
+        )
+        chunk_summaries.append(chunk_summary)
+
+    if len(chunk_summaries) == 1:
+        final_context = chunk_summaries[0]
+    else:
+        merge_response = await client.responses.create(
+            model="gpt-5-nano",
+            instructions=(
+                "你在合并多个Excel翻译上下文摘要，用于指导后续法语->中文逐单元格翻译。"
+                "输出最终版本的中文系统提示补充，要求紧凑、可执行。"
+                "必须包含：文档主题、术语表（法语->中文，优先10-30项）、风格要求、"
+                "对单词/短语/缩写的判定原则。控制在800字以内。"
+            ),
+            input=(
+                f"文件名: {file_name}\n"
+                f"工作表: {sheet_name}\n\n"
+                "以下是分块摘要，请合并去重：\n\n"
+                + "\n\n".join(
+                    f"## 摘要{i}\n{summary}"
+                    for i, summary in enumerate(chunk_summaries, start=1)
+                )
+            ),
+            text={"format": {"type": "text"}},
+        )
+        final_context = await _response_text_or_raise(
+            merge_response, "上下文合并失败：未返回文本"
+        )
+
+    tqdm.write("翻译上下文总结完成：")
+    tqdm.write(final_context)
+    return final_context
 
 
 def _estimate_lines(text: str, cell_width: float, font_size: float) -> int:
@@ -133,9 +244,11 @@ async def translate_xlsx(
 
             cells_to_translate.append(cell)
 
+    context_prompt = await build_translation_context(input_file, sheet_name, cells_to_translate)
+
     async def _translate_cell(cell) -> None:
         async with semaphore:
-            translated_value = await translate(cell.value)
+            translated_value = await translate(cell.value, context_prompt)
             cell.value = translated_value
             tqdm.write(f"[{cell.coordinate}] {translated_value}")
 
