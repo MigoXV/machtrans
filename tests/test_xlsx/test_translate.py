@@ -1,7 +1,10 @@
-from openpyxl import load_workbook
-import os
 import asyncio
+import math
+import os
+import unicodedata
+
 import openai
+from openpyxl import load_workbook
 from tqdm import tqdm
 
 client = openai.AsyncOpenAI()
@@ -12,17 +15,81 @@ async def translate(text: str) -> str:
     return text + "\n\n" + text + "_translated"
 
 
-def auto_fit_row_heights(ws, line_height: float = 15.0) -> None:
+def _estimate_lines(text: str, cell_width: float, font_size: float) -> int:
+    """
+    估算文本在给定单元格像素宽度和字体大小下实际渲染的行数。
+    cell_width: 单元格有效宽度（Excel 列宽单位）
+    font_size: 字体大小 pt
+    """
+
+    if not text:
+        return 1
+
+    scale = font_size / 11.0
+    total_lines = 0
+
+    for segment in text.split("\n"):
+        if not segment:
+            total_lines += 1
+            continue
+        # 估算该段宽度（Excel 列宽单位）
+        # Latin 字符约 0.7 单位，CJK 全角约 1.6 单位（11pt 基准）
+        seg_width = 0.0
+        for c in segment:
+            ea = unicodedata.east_asian_width(c)
+            if ea in ("W", "F"):  # 全角 / Wide
+                seg_width += 1.6 * scale
+            else:
+                seg_width += 0.7 * scale
+        wrapped = math.ceil(seg_width / cell_width) if cell_width > 0 else 1
+        total_lines += max(wrapped, 1)
+
+    return max(total_lines, 1)
+
+
+def _get_merged_col_span(ws, cell):
+    """获取单元格所属合并区域的列跨度（列字母列表）"""
+    for merged_range in ws.merged_cells.ranges:
+        if cell.coordinate in merged_range:
+            return merged_range.min_col, merged_range.max_col
+    return cell.column, cell.column
+
+
+def auto_fit_row_heights(ws) -> None:
+    from openpyxl.utils import get_column_letter
+
     for row in ws.iter_rows():
         max_lines = 1
+        row_font_size = 11.0
+
         for cell in row:
-            if isinstance(cell.value, str):
-                lines = cell.value.count("\n") + 1
-                max_lines = max(max_lines, lines)
-        ws.row_dimensions[row[0].row].height = max_lines * line_height
+            if not isinstance(cell.value, str):
+                continue
+
+            # 字体大小
+            font_size = 11.0
+            if cell.font and cell.font.size:
+                font_size = float(cell.font.size)
+            row_font_size = font_size
+
+            # 计算有效列宽（考虑合并单元格）
+            min_col, max_col = _get_merged_col_span(ws, cell)
+            total_width = 0.0
+            for col_idx in range(min_col, max_col + 1):
+                col_letter = get_column_letter(col_idx)
+                col_dim = ws.column_dimensions.get(col_letter)
+                total_width += col_dim.width if (col_dim and col_dim.width) else 8.0
+
+            lines = _estimate_lines(cell.value, total_width, font_size)
+            max_lines = max(max_lines, lines)
+
+        # 行高 = 行数 × 字体大小 × 行距系数
+        ws.row_dimensions[row[0].row].height = max_lines * row_font_size * 1.2
 
 
-async def translate_xlsx(input_file: str, sheet_name: str, output_file: str = "output.xlsx") -> None:
+async def translate_xlsx(
+    input_file: str, sheet_name: str, output_file: str = "output.xlsx"
+) -> None:
     wb = load_workbook(input_file, data_only=False)
     ws = wb[sheet_name]
 
