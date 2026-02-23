@@ -36,6 +36,7 @@ def _build_translate_instructions(context_prompt: str) -> str:
         "尽量保留原有语气、格式、换行。"
         "如果单元格只有一个词、缩写或短语，请结合提供的文档上下文选择最贴切译法，"
         "并在全文中保持术语一致。"
+        "如果你认为没有必要翻译（例如已经是常用术语、单位、代码等），可以直接返回原文。"
     )
     if not context_prompt:
         return base
