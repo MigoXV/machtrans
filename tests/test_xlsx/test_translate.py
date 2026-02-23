@@ -74,6 +74,21 @@ def _is_common_unit_text(text: str) -> bool:
         return True
 
     # 允许带空格的单位组合，例如 "220 V / 50 Hz"
+    # 但要避免把普通短句（纯字母+空格）压缩后误判成单位。
+    tokens = [t for t in re.split(r"\s+", s) if t]
+    if not tokens:
+        return False
+
+    has_digits_or_unit_symbols = any(
+        ch.isdigit() or ch in "%°/×x*-+<>~≈" for ch in s
+    )
+    looks_like_spaced_abbrev_units = all(
+        re.fullmatch(r"[a-zA-ZΩμµ]+", t) and len(t) <= 3 for t in tokens
+    )
+
+    if not (has_digits_or_unit_symbols or looks_like_spaced_abbrev_units):
+        return False
+
     compact = re.sub(r"\s+", "", s)
     return bool(COMMON_UNIT_PATTERN.match(compact))
 
