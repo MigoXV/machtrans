@@ -85,6 +85,47 @@ async def _response_text_or_raise(response, err_msg: str) -> str:
     return text
 
 
+async def _stream_response_text_or_raise(
+    *, header: str, err_msg: str, **response_kwargs
+) -> str:
+    # 新版 SDK 下 `stream=True` 会返回流对象；这里兼容 awaitable / 非 awaitable 两种返回形式。
+    stream = client.responses.create(stream=True, **response_kwargs)
+    if hasattr(stream, "__await__"):
+        stream = await stream
+
+    print(header, flush=True)
+    parts: list[str] = []
+    final_text: str | None = None
+
+    if hasattr(stream, "__aiter__"):
+        async for event in stream:
+            event_type = getattr(event, "type", None)
+            if event_type == "response.output_text.delta":
+                delta = getattr(event, "delta", "")
+                if delta:
+                    parts.append(delta)
+                    print(delta, end="", flush=True)
+            elif event_type == "response.output_text.done":
+                final_text = getattr(event, "text", None) or final_text
+    else:
+        for event in stream:
+            event_type = getattr(event, "type", None)
+            if event_type == "response.output_text.delta":
+                delta = getattr(event, "delta", "")
+                if delta:
+                    parts.append(delta)
+                    print(delta, end="", flush=True)
+            elif event_type == "response.output_text.done":
+                final_text = getattr(event, "text", None) or final_text
+
+    print("", flush=True)
+
+    text = (final_text if final_text is not None else "".join(parts)).strip()
+    if not text:
+        raise RuntimeError(err_msg)
+    return text
+
+
 async def translate(text: str, context_prompt: str) -> str:
     forced_translation = _match_forced_translation(text)
     if forced_translation is not None:
@@ -148,8 +189,10 @@ async def build_translation_context(
     )
 
     chunk_summaries: list[str] = []
-    for idx, chunk in enumerate(tqdm(chunks, desc="总结上下文"), start=1):
-        response = await client.responses.create(
+    for idx, chunk in enumerate(chunks, start=1):
+        chunk_summary = await _stream_response_text_or_raise(
+            header=f"\n[上下文摘要 {idx}/{len(chunks)}]",
+            err_msg=f"上下文总结失败：第 {idx} 块未返回文本",
             model="gpt-5-nano",
             instructions=(
                 "你在为Excel法语->中文批量翻译构建上下文。"
@@ -167,15 +210,14 @@ async def build_translation_context(
             ),
             text={"format": {"type": "text"}},
         )
-        chunk_summary = await _response_text_or_raise(
-            response, f"上下文总结失败：第 {idx} 块未返回文本"
-        )
         chunk_summaries.append(chunk_summary)
 
     if len(chunk_summaries) == 1:
         final_context = chunk_summaries[0]
     else:
-        merge_response = await client.responses.create(
+        final_context = await _stream_response_text_or_raise(
+            header="\n[上下文摘要合并]",
+            err_msg="上下文合并失败：未返回文本",
             model="gpt-5-nano",
             instructions=(
                 "你在合并多个Excel翻译上下文摘要，用于指导后续法语->中文逐单元格翻译。"
@@ -194,12 +236,8 @@ async def build_translation_context(
             ),
             text={"format": {"type": "text"}},
         )
-        final_context = await _response_text_or_raise(
-            merge_response, "上下文合并失败：未返回文本"
-        )
 
-    tqdm.write("翻译上下文总结完成：")
-    tqdm.write(final_context)
+    tqdm.write("翻译上下文总结完成")
     return final_context
 
 
