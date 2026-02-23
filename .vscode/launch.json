@@ -13,7 +13,8 @@
             "console": "integratedTerminal",
             "env": {
                 "HF_HOME":"$PWD/model-bin"
-            }
+            },
+            "envFile": "${workspaceFolder}/.env"
         }
     ]
 }

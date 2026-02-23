@@ -1,0 +1,7 @@
+from openpyxl import load_workbook
+import os
+
+print("input file:", os.getenv("INPUT_FILE"))
+
+wb = load_workbook(os.getenv("INPUT_FILE"), data_only=False)
+ws = wb.active
