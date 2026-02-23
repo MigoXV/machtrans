@@ -41,7 +41,7 @@ async def translate(text: str, context_prompt: str) -> str:
 
     translated = await _response_text_or_raise(response, "翻译失败：模型未返回可用文本")
 
-    return f"{text}\n\n{translated}"
+    return f"{text}\n{translated}"
 
 
 def _chunk_lines(lines: list[str], max_chars: int = 12000) -> list[str]:
