@@ -218,7 +218,7 @@ async def translate_xlsx(
     wb = load_workbook(input_file, data_only=False)
     ws = wb[sheet_name]
 
-    semaphore = asyncio.Semaphore(40)
+    semaphore = asyncio.Semaphore(20)
     cells_to_translate = []
 
     for row in ws.iter_rows():
