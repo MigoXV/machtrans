@@ -1,6 +1,7 @@
 import asyncio
 import math
 import os
+import re
 import unicodedata
 from pathlib import Path
 
@@ -9,6 +10,24 @@ from openpyxl import load_workbook
 from tqdm import tqdm
 
 client = openai.AsyncOpenAI()
+
+COMMON_UNIT_PATTERN = re.compile(
+    r"""
+    ^\s*
+    [<>~≈]?\s*
+    (?:
+        (?:[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)                     # mm, kg, %, °C
+        |
+        (?:[-+]?\d+(?:[.,]\d+)?)
+        (?:\s*[xX×*/-]\s*[-+]?\d+(?:[.,]\d+)?)*                       # 10x20 / 10-20
+        \s*
+        (?:[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)                     # 220V, 50Hz, 1.5kg
+        (?:\s*/\s*[a-zA-Z%°Ωμµ]+(?:[0-9²³]|/[a-zA-Z]+)?)*             # km/h
+    )
+    \s*$
+    """,
+    re.VERBOSE,
+)
 
 
 def _build_translate_instructions(context_prompt: str) -> str:
@@ -24,6 +43,23 @@ def _build_translate_instructions(context_prompt: str) -> str:
     return f"{base}\n\n以下是基于文件名与全文提炼的翻译上下文（优先参考）：\n{context_prompt}"
 
 
+def _normalize_for_compare(text: str) -> str:
+    return " ".join(text.strip().split())
+
+
+def _is_common_unit_text(text: str) -> bool:
+    s = text.strip()
+    if not s:
+        return False
+
+    if COMMON_UNIT_PATTERN.match(s):
+        return True
+
+    # 允许带空格的单位组合，例如 "220 V / 50 Hz"
+    compact = re.sub(r"\s+", "", s)
+    return bool(COMMON_UNIT_PATTERN.match(compact))
+
+
 async def _response_text_or_raise(response, err_msg: str) -> str:
     text = (response.output_text or "").strip()
     if not text:
@@ -32,6 +68,9 @@ async def _response_text_or_raise(response, err_msg: str) -> str:
 
 
 async def translate(text: str, context_prompt: str) -> str:
+    if _is_common_unit_text(text):
+        return text
+
     response = await client.responses.create(
         model="gpt-5-nano",
         instructions=_build_translate_instructions(context_prompt),
@@ -40,8 +79,10 @@ async def translate(text: str, context_prompt: str) -> str:
     )
 
     translated = await _response_text_or_raise(response, "翻译失败：模型未返回可用文本")
+    if _normalize_for_compare(translated) == _normalize_for_compare(text):
+        return text
 
-    return f"{text}\n{translated}"
+    return f"{text}\n\n{translated}"
 
 
 def _chunk_lines(lines: list[str], max_chars: int = 12000) -> list[str]:
