@@ -124,7 +124,12 @@ def auto_fit_row_heights(ws) -> None:
 
 # 读取 xlsx → 翻译指定 sheet 的文本单元格 → 调整行高 → 保存输出文件
 async def translate_xlsx(
-    input_file: str, sheet_name: str | None, output_file: str = "output2.xlsx"
+    input_file: str,
+    sheet_name: str | None,
+    output_file: str = "output2.xlsx",
+    *,
+    source_lang: str | None = None,
+    target_lang: str | None = None,
 ) -> None:
     wb = load_workbook(input_file, data_only=False)
     if len(wb.sheetnames) == 1:
@@ -162,6 +167,8 @@ async def translate_xlsx(
         api_key=os.getenv("OPENAI_API_KEY"),
         base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1/"),
         model=os.getenv("OPENAI_MODEL", "gpt-5-nano"),
+        source_lang=source_lang or os.getenv("OPENAI_SOURCE_LANG", "法语"),
+        target_lang=target_lang or os.getenv("OPENAI_TARGET_LANG", "简体中文"),
     )
 
     # 待翻译文本的异步迭代器
@@ -197,10 +204,19 @@ async def main() -> None:
     input_file = os.getenv("INPUT_FILE")
     sheet_name = os.getenv("SHEET_NAME")
     openai_model = os.getenv("OPENAI_MODEL", "gpt-5-nano")
+    source_lang = os.getenv("OPENAI_SOURCE_LANG", "法语")
+    target_lang = os.getenv("OPENAI_TARGET_LANG", "简体中文")
     print("input file:", input_file)
     print("sheet name:", sheet_name)
     print("openai model:", openai_model)
-    await translate_xlsx(input_file, sheet_name)
+    print("source lang:", source_lang)
+    print("target lang:", target_lang)
+    await translate_xlsx(
+        input_file,
+        sheet_name,
+        source_lang=source_lang,
+        target_lang=target_lang,
+    )
 
 
 if __name__ == "__main__":

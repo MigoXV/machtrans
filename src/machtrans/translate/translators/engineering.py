@@ -37,12 +37,16 @@ class EngineeringTranslator:
         base_url: str = "https://api.openai.com/v1/",
         *,
         model: str = "gpt-5-nano",
+        source_lang: str = "法语",
+        target_lang: str = "简体中文",
         summary_model: str | None = None,
         concurrency: int = 20,
         client: openai.AsyncOpenAI | None = None,
     ):
         self.client = client or openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
         self.model = model                        # 翻译模型
+        self.source_lang = source_lang            # 源语言
+        self.target_lang = target_lang            # 目标语言
         self.summary_model = summary_model or model  # 上下文摘要模型
         self.concurrency = concurrency            # 最大并发翻译数
         self.dynamic_rules: dict[str, str] = {}  # 本次翻译会话的动态术语规则
@@ -129,7 +133,11 @@ class EngineeringTranslator:
 
     # 构建翻译 system 指令，可附加上下文提示
     def _build_translate_instructions(self, context_prompt: str) -> str:
-        return prompts.translate_instructions(context_prompt)
+        return prompts.translate_instructions(
+            context_prompt,
+            source_lang=self.source_lang,
+            target_lang=self.target_lang,
+        )
 
     # 规范化文本用于比较（折叠空白）
     @staticmethod
@@ -322,14 +330,20 @@ class EngineeringTranslator:
                 header=f"\n[上下文摘要 {idx}/{len(chunks)}]",
                 err_msg=f"上下文总结失败：第 {idx} 块未返回文本",
                 model=self.summary_model,
-                instructions=prompts.chunk_summary_instructions(),
+                instructions=prompts.chunk_summary_instructions(
+                    source_lang=self.source_lang,
+                    target_lang=self.target_lang,
+                ),
                 input=prompts.chunk_summary_input(source_name, section_name, idx, len(chunks), chunk),
                 text={"format": {"type": "text"}},
             )
             chunk_summaries.append(chunk_summary)
 
         merge_input_text = prompts.merge_input(source_name, section_name, chunk_summaries)
-        merge_instrs = prompts.merge_instructions()
+        merge_instrs = prompts.merge_instructions(
+            source_lang=self.source_lang,
+            target_lang=self.target_lang,
+        )
 
         # 最多重试 3 次，确保模型输出合法 JSON
         final_context = ""
