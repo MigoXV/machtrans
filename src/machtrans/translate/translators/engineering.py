@@ -213,7 +213,26 @@ class EngineeringTranslator:
 
     # 从非流式响应中提取文本，为空则抛出异常
     async def _response_text_or_raise(self, response: Any, err_msg: str) -> str:
-        text = (getattr(response, "output_text", "") or "").strip()
+        text = ""
+        choices = getattr(response, "choices", None) or []
+        if choices:
+            message = getattr(choices[0], "message", None)
+            content = getattr(message, "content", None) if message else None
+            if isinstance(content, str):
+                text = content
+            elif isinstance(content, list):
+                parts: list[str] = []
+                for item in content:
+                    if isinstance(item, dict):
+                        if item.get("type") == "text" and item.get("text"):
+                            parts.append(str(item["text"]))
+                    else:
+                        item_type = getattr(item, "type", None)
+                        item_text = getattr(item, "text", None)
+                        if item_type == "text" and item_text:
+                            parts.append(str(item_text))
+                text = "".join(parts)
+        text = text.strip()
         if not text:
             raise RuntimeError(err_msg)
         return text
@@ -222,25 +241,33 @@ class EngineeringTranslator:
     async def _stream_response_text_or_raise(
         self, *, header: str, err_msg: str, **response_kwargs: Any
     ) -> str:
-        stream = self.client.responses.create(stream=True, **response_kwargs)
-        if hasattr(stream, "__await__"):
-            stream = await stream
+        model = response_kwargs["model"]
+        instructions = response_kwargs.get("instructions", "") or ""
+        user_input = response_kwargs.get("input", "") or ""
+
+        stream = await self.client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": user_input},
+            ],
+            stream=True,
+        )
 
         print(header, flush=True)
         parts: list[str] = []
-        final_text: str | None = None
-        async for event in stream:
-            event_type = getattr(event, "type", None)
-            if event_type == "response.output_text.delta":
-                delta = getattr(event, "delta", "")
-                if delta:
-                    parts.append(delta)
-                    print(delta, end="", flush=True)
-            elif event_type == "response.output_text.done":
-                final_text = getattr(event, "text", None) or final_text
+        async for chunk in stream:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            delta = getattr(choices[0], "delta", None)
+            delta_text = getattr(delta, "content", None) if delta else None
+            if delta_text:
+                parts.append(delta_text)
+                print(delta_text, end="", flush=True)
 
         print("", flush=True)
-        text = (final_text if final_text is not None else "".join(parts)).strip()
+        text = "".join(parts).strip()
         if not text:
             raise RuntimeError(err_msg)
         return text
@@ -254,11 +281,15 @@ class EngineeringTranslator:
         if self.is_common_unit_text(text):
             return text
 
-        response = await self.client.responses.create(
+        response = await self.client.chat.completions.create(
             model=self.model,
-            instructions=self._build_translate_instructions(context_prompt),
-            input=text,
-            text={"format": {"type": "text"}},
+            messages=[
+                {
+                    "role": "system",
+                    "content": self._build_translate_instructions(context_prompt),
+                },
+                {"role": "user", "content": text},
+            ],
         )
         translated = await self._response_text_or_raise(response, "翻译失败：模型未返回可用文本")
         # 若模型原样返回，视为无需翻译
