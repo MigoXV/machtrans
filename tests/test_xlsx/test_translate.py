@@ -124,10 +124,24 @@ def auto_fit_row_heights(ws) -> None:
 
 # 读取 xlsx → 翻译指定 sheet 的文本单元格 → 调整行高 → 保存输出文件
 async def translate_xlsx(
-    input_file: str, sheet_name: str, output_file: str = "output2.xlsx"
+    input_file: str, sheet_name: str | None, output_file: str = "output2.xlsx"
 ) -> None:
     wb = load_workbook(input_file, data_only=False)
-    ws = wb[sheet_name]
+    if len(wb.sheetnames) == 1:
+        selected_sheet_name = wb.sheetnames[0]
+        if sheet_name and sheet_name != selected_sheet_name:
+            print(
+                f"Only one sheet found, ignore SHEET_NAME={sheet_name!r}, "
+                f"use {selected_sheet_name!r}"
+            )
+    else:
+        if not sheet_name:
+            raise ValueError(
+                f"Workbook has multiple sheets {wb.sheetnames}, SHEET_NAME is required."
+            )
+        selected_sheet_name = sheet_name
+
+    ws = wb[selected_sheet_name]
 
     # 收集所有需要翻译的字符串单元格（跳过空值、非字符串、公式）
     cells_to_translate = []
@@ -164,7 +178,7 @@ async def translate_xlsx(
         _cell_values(),
         context_text_itr=_context_values(),
         source_name=Path(input_file).name if input_file else "",
-        section_name=sheet_name,
+        section_name=selected_sheet_name,
     )
 
     # 将翻译结果写回单元格并打印日志
