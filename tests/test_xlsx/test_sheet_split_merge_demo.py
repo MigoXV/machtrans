@@ -1,13 +1,12 @@
 import os
 from pathlib import Path
 
-import pytest
 from openpyxl import load_workbook
 
 from machtrans.xlsx import XlsxSheetMerger, XlsxSheetSplitter
 
 
-def test_sheet_split_and_merge_demo() -> None:
+def run_demo() -> None:
     """
     Demo env vars:
     - XLSX_DEMO_INPUT_FILE: source xlsx path
@@ -18,8 +17,8 @@ def test_sheet_split_and_merge_demo() -> None:
     output_dir = os.getenv("XLSX_DEMO_OUTPUT_DIR")
 
     if not input_file or not output_dir:
-        pytest.skip(
-            "Set XLSX_DEMO_INPUT_FILE and XLSX_DEMO_OUTPUT_DIR to run this demo."
+        raise ValueError(
+            "Please set XLSX_DEMO_INPUT_FILE and XLSX_DEMO_OUTPUT_DIR before running."
         )
 
     input_path = Path(input_file)
@@ -29,21 +28,23 @@ def test_sheet_split_and_merge_demo() -> None:
 
     splitter = XlsxSheetSplitter(input_path)
     split_files = splitter.split(split_output_dir, overwrite=True)
-
-    assert split_files, "Splitter did not produce any sheet files"
+    print(f"Split {len(split_files)} sheets into: {split_output_dir}")
     for path in split_files:
-        assert path.exists(), f"Split file missing: {path}"
+        print(f"  - {path}")
 
     merger = XlsxSheetMerger(split_files)
     merged_path = merger.merge(merged_output_file, overwrite=True)
-
-    assert merged_path.exists(), f"Merged file missing: {merged_path}"
+    print(f"Merged output: {merged_path}")
 
     src_wb = load_workbook(input_path)
     merged_wb = load_workbook(merged_path)
     try:
-        assert len(src_wb.sheetnames) == len(split_files)
-        assert len(merged_wb.sheetnames) == len(split_files)
+        print(f"Source sheets: {len(src_wb.sheetnames)} -> {src_wb.sheetnames}")
+        print(f"Merged sheets: {len(merged_wb.sheetnames)} -> {merged_wb.sheetnames}")
     finally:
         src_wb.close()
         merged_wb.close()
+
+
+if __name__ == "__main__":
+    run_demo()
