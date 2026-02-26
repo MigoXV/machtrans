@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from tests.test_xlsx.test_translate import translate_xlsx
+from test_translate import translate_xlsx
 
 
 async def translate_xlsx_dir(
