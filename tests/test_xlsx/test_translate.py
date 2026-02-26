@@ -161,6 +161,7 @@ async def translate_xlsx(
     translator = EngineeringTranslator(
         api_key=os.getenv("OPENAI_API_KEY"),
         base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1/"),
+        model=os.getenv("OPENAI_MODEL", "gpt-5-nano"),
     )
 
     # 待翻译文本的异步迭代器
@@ -195,8 +196,10 @@ async def translate_xlsx(
 async def main() -> None:
     input_file = os.getenv("INPUT_FILE")
     sheet_name = os.getenv("SHEET_NAME")
+    openai_model = os.getenv("OPENAI_MODEL", "gpt-5-nano")
     print("input file:", input_file)
     print("sheet name:", sheet_name)
+    print("openai model:", openai_model)
     await translate_xlsx(input_file, sheet_name)
 
 

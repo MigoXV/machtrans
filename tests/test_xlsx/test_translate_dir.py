@@ -38,10 +38,12 @@ async def main() -> None:
     input_dir = os.getenv("INPUT_DIR")
     output_dir = os.getenv("OUTPUT_DIR")
     sheet_name = os.getenv("SHEET_NAME")
+    openai_model = os.getenv("OPENAI_MODEL", "gpt-5-nano")
 
     print("input dir:", input_dir)
     print("output dir:", output_dir)
     print("sheet name:", sheet_name)
+    print("openai model:", openai_model)
 
     if not input_dir or not output_dir:
         raise ValueError("INPUT_DIR and OUTPUT_DIR are required")
