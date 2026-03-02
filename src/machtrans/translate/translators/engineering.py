@@ -282,6 +282,8 @@ class EngineeringTranslator:
 
     # 翻译单条文本：依次检查强制规则、单位判断，再调用模型
     async def translate_one(self, text: str, context_prompt: str = "") -> str:
+        if not text.strip():
+            return text
         rule_translation = self._match_translation_rule(text)
         if rule_translation is not None:
             return self._format_bilingual_output(text, rule_translation)
