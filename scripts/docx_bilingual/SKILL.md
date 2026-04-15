@@ -20,6 +20,8 @@ This folder contains the reusable workflow for turning a Chinese `.docx` into a 
   - Applies `fr_sentences` back into the source document and creates a bilingual `.docx`.
 - `verify_docx.py <input.docx> <translations.jsonl>`
   - Validates translation-record counts and checks that the source package contains the expected XML parts.
+- `merge_chunks.py <chunks_dir> <output.jsonl>`
+  - Concatenates `chunk_*.jsonl` files back into a single translation file after parallel translation.
 
 ## Translation JSONL Contract
 
