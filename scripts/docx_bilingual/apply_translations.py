@@ -3,9 +3,12 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
 from machtrans.docx.bilingual_docx import apply_translation_jsonl, make_default_output_path
-
-
 def main() -> int:
     if len(sys.argv) not in {3, 4}:
         print(
