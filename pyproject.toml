@@ -19,11 +19,6 @@ dependencies = [
     "lxml (>=6.0.4,<7.0.0)"
 ]
 
-[project.optional-dependencies]
-vllm = [
-    "vllm (==0.8.0)",
-    "transformers (==4.51.3)"
-]
 
 [tool.poetry]
 packages = [{include = "machtrans", from = "src"}]
