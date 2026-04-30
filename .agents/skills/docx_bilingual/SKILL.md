@@ -1,3 +1,8 @@
+---
+name: docx-bilingual
+description: Translate DOCX documents into bilingual Word files while preserving WordprocessingML structure, paragraph/run styling, footers, footnotes, and sentence-level translation mapping. Use for Word files that need French-over-Chinese or other bilingual DOCX output with JSONL export/verify/apply workflow.
+---
+
 # DOCX Bilingual Workflow
 
 This folder contains the reusable workflow for turning a Chinese `.docx` into a French-over-Chinese bilingual `.docx` while keeping WordprocessingML structure intact.
