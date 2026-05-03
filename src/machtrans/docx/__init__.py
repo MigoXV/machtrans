@@ -22,9 +22,16 @@ def make_default_output_path(*args, **kwargs):
     return impl(*args, **kwargs)
 
 
+def merge_translation_chunks(*args, **kwargs):
+    from machtrans.docx.bilingual_docx import merge_translation_chunks as impl
+
+    return impl(*args, **kwargs)
+
+
 __all__ = [
     "apply_translation_jsonl",
     "export_translation_units",
     "make_default_output_path",
+    "merge_translation_chunks",
     "verify_translation_jsonl",
 ]

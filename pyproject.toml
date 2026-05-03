@@ -23,6 +23,9 @@ dependencies = [
 [tool.poetry]
 packages = [{include = "machtrans", from = "src"}]
 
+[tool.poetry.scripts]
+machtrans = "machtrans.commands.app:app"
+
 [[tool.poetry.source]]
 name = "tuna"
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"

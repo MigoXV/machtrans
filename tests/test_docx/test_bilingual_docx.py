@@ -9,6 +9,7 @@ from lxml import etree
 from machtrans.docx.bilingual_docx import (
     apply_translation_jsonl,
     export_translation_units,
+    merge_translation_chunks,
     verify_translation_jsonl,
 )
 from machtrans.docx.segment import split_translation_units
@@ -150,6 +151,22 @@ def test_export_apply_and_verify_round_trip(tmp_path: Path) -> None:
     table_paragraphs = document_root.xpath("./w:body/w:tbl/w:tr/w:tc/w:p", namespaces=NS)
     assert table_paragraphs[0].xpath(".//w:t/text()", namespaces=NS) == ["FR::项目", "项目"]
     assert table_paragraphs[1].xpath(".//w:t/text()", namespaces=NS) == ["FR::说明", "说明"]
+
+
+def test_merge_translation_chunks(tmp_path: Path) -> None:
+    chunks_dir = tmp_path / "chunks"
+    output_jsonl = tmp_path / "merged.jsonl"
+    chunks_dir.mkdir()
+    (chunks_dir / "chunk_002.jsonl").write_text('{"unit_id":"unit-0002"}\n\n', encoding="utf-8")
+    (chunks_dir / "chunk_001.jsonl").write_text('{"unit_id":"unit-0001"}\n', encoding="utf-8")
+
+    result = merge_translation_chunks(chunks_dir, output_jsonl)
+
+    assert result == {"chunk_count": 2, "line_count": 2}
+    assert output_jsonl.read_text(encoding="utf-8").splitlines() == [
+        '{"unit_id":"unit-0001"}',
+        '{"unit_id":"unit-0002"}',
+    ]
 
 
 def _write_sample_docx(output_path: Path) -> None:

@@ -6,6 +6,17 @@
     "configurations": [
         
         {
+            "name": "Python: App Module",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "machtrans.commands.app",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "envFile": "${workspaceFolder}/.env",
+            "args": []
+        },
+        
+        {
             "name": "Python 调试程序: 当前文件",
             "type": "debugpy",
             "request": "launch",

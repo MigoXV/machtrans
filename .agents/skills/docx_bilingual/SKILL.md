@@ -20,15 +20,15 @@ This skill does not generate document context, term summaries, dynamic glossarie
 - Chinese lines preserve the original run-level styles and text slices.
 - Do not change numeric amounts, units, item codes, or table values unless translation requires it.
 
-## Scripts
+## Commands
 
-- `export_units.py <input.docx> <output.jsonl>`
+- `poetry run machtrans docx-bilingual export <input.docx> <output.jsonl>`
   - Exports translation units with sentence splits and empty `fr_sentences`.
-- `apply_translations.py <input.docx> <translations.jsonl> [output.docx]`
-  - Applies `fr_sentences` back into the source document and creates a bilingual `.docx`.
-- `verify_docx.py <input.docx> <translations.jsonl>`
+- `poetry run machtrans docx-bilingual verify <input.docx> <translations.jsonl>`
   - Validates translation-record counts and checks that the source package contains the expected XML parts.
-- `merge_chunks.py <chunks_dir> <output.jsonl>`
+- `poetry run machtrans docx-bilingual apply <input.docx> <translations.jsonl> --output-docx <output.docx>`
+  - Applies `fr_sentences` back into the source document and creates a bilingual `.docx`.
+- `poetry run machtrans docx-bilingual merge-chunks <chunks_dir> <output.jsonl>`
   - Concatenates `chunk_*.jsonl` files back into a single translation file after parallel translation.
 
 ## Translation JSONL Contract
@@ -52,8 +52,8 @@ Each line must include:
 1. Export units from the source document.
 2. Fill every `fr_sentences` entry with French only.
 3. Review the JSONL manually or with an agent before applying.
-4. Run `verify_docx.py` before applying translations.
-5. Apply translations and open the output `.docx` in Word or WPS for a spot check.
+4. Run `poetry run machtrans docx-bilingual verify ...` before applying translations.
+5. Apply translations with `poetry run machtrans docx-bilingual apply ...` and open the output `.docx` in Word or WPS for a spot check.
 
 ## Review Checklist
 
