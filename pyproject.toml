@@ -19,12 +19,12 @@ dependencies = [
     "lxml (>=6.0.4,<7.0.0)"
 ]
 
+[project.scripts]
+machtrans = "machtrans.commands.app:app"
+
 
 [tool.poetry]
 packages = [{include = "machtrans", from = "src"}]
-
-[tool.poetry.scripts]
-machtrans = "machtrans.commands.app:app"
 
 [[tool.poetry.source]]
 name = "tuna"
