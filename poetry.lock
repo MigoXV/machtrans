@@ -1712,4 +1712,4 @@ reference = "tuna"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.13"
-content-hash = "819ee17ad131ca07d579f6c4da748f3845023777d2c080346a3acf2b9dec770a"
+content-hash = "ad8299621095a8c280fefcfdf35863f5c484b0c628f760aee0b211a7811d60b5"
