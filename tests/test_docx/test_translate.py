@@ -1,7 +1,6 @@
 import asyncio
 import os
 from collections.abc import AsyncIterable, Iterator
-from pathlib import Path
 
 from docx import Document
 from docx.document import Document as DocumentObject
@@ -97,18 +96,7 @@ async def translate_docx(
         for _, paragraph in paragraphs_to_translate:
             yield paragraph.text
 
-    # 带位置前缀的上下文文本，帮助模型理解段落语义
-    async def _context_values() -> AsyncIterable[str]:
-        for label, paragraph in paragraphs_to_translate:
-            if _is_translatable_text(paragraph.text):
-                yield f"[{label}] {paragraph.text.strip()}"
-
-    translations = await translator.translate(
-        _paragraph_values(),
-        context_text_itr=_context_values(),
-        source_name=Path(input_file).name if input_file else "",
-        section_name="document",
-    )
+    translations = await translator.translate(_paragraph_values())
 
     # 将翻译结果写回段落并打印日志
     for (label, paragraph), translated in zip(

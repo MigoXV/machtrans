@@ -3,7 +3,6 @@ import math
 import os
 import unicodedata
 from collections.abc import AsyncIterable
-from pathlib import Path
 
 from openpyxl import load_workbook
 from tqdm import tqdm
@@ -176,18 +175,7 @@ async def translate_xlsx(
         for cell in cells_to_translate:
             yield cell.value
 
-    # 带坐标前缀的上下文文本，帮助模型理解位置语义
-    async def _context_values() -> AsyncIterable[str]:
-        for cell in cells_to_translate:
-            if isinstance(cell.value, str) and cell.value.strip():
-                yield f"[{cell.coordinate}] {cell.value.strip()}"
-
-    translations = await translator.translate(
-        _cell_values(),
-        context_text_itr=_context_values(),
-        source_name=Path(input_file).name if input_file else "",
-        section_name=selected_sheet_name,
-    )
+    translations = await translator.translate(_cell_values())
 
     # 将翻译结果写回单元格并打印日志
     for cell, translated in zip(cells_to_translate, translations, strict=False):

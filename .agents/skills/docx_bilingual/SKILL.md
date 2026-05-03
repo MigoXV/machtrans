@@ -7,6 +7,8 @@ description: Translate DOCX documents into bilingual Word files while preserving
 
 This folder contains the reusable workflow for turning a Chinese `.docx` into a French-over-Chinese bilingual `.docx` while keeping WordprocessingML structure intact.
 
+This skill does not generate document context, term summaries, dynamic glossaries, or model-based review prompts. Translation quality is handled by the agent or human reviewer filling and checking `fr_sentences`.
+
 ## Rules
 
 - Translate only visible text from `word/document.xml`.
@@ -16,6 +18,7 @@ This folder contains the reusable workflow for turning a Chinese `.docx` into a 
 - For multi-sentence paragraphs, write back `FR1/ZH1/FR2/ZH2` in order.
 - French lines inherit the first visible run style of the source sentence.
 - Chinese lines preserve the original run-level styles and text slices.
+- Do not change numeric amounts, units, item codes, or table values unless translation requires it.
 
 ## Scripts
 
@@ -48,5 +51,14 @@ Each line must include:
 
 1. Export units from the source document.
 2. Fill every `fr_sentences` entry with French only.
-3. Run `verify_docx.py` before applying translations.
-4. Apply translations and open the output `.docx` in Word or WPS for a spot check.
+3. Review the JSONL manually or with an agent before applying.
+4. Run `verify_docx.py` before applying translations.
+5. Apply translations and open the output `.docx` in Word or WPS for a spot check.
+
+## Review Checklist
+
+- French lines contain no residual Chinese text.
+- Sentence counts match: one French sentence for each source sentence.
+- Numbers, table amounts, units, item codes, and PK references are preserved.
+- Engineering terms are consistent within the document.
+- Existing French source text is normalized only when needed; do not invent extra context.

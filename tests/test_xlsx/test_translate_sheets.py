@@ -124,7 +124,6 @@ def auto_fit_row_heights(ws) -> None:
 async def translate_sheet(
     ws,
     translator: EngineeringTranslator,
-    source_name: str = "",
 ) -> None:
     sheet_name = ws.title
 
@@ -151,17 +150,7 @@ async def translate_sheet(
         for cell in cells_to_translate:
             yield cell.value
 
-    async def _context_values() -> AsyncIterable[str]:
-        for cell in cells_to_translate:
-            if isinstance(cell.value, str) and cell.value.strip():
-                yield f"[{cell.coordinate}] {cell.value.strip()}"
-
-    translations = await translator.translate(
-        _cell_values(),
-        context_text_itr=_context_values(),
-        source_name=source_name,
-        section_name=sheet_name,
-    )
+    translations = await translator.translate(_cell_values())
 
     for cell, translated in zip(cells_to_translate, translations, strict=False):
         cell.value = translated
@@ -208,7 +197,7 @@ async def translate_xlsx_sheets(
 
     for name in selected:
         ws = wb[name]
-        await translate_sheet(ws, translator, source_name=input_path.name)
+        await translate_sheet(ws, translator)
 
     wb.save(output_file)
     print(f"Saved: {output_file}")
