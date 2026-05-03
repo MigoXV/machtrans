@@ -12,7 +12,9 @@ from machtrans.docx.bilingual_docx import (
     merge_translation_chunks,
     verify_translation_jsonl,
 )
+from machtrans.docx.writer import load_translation_records
 from machtrans.docx.segment import split_translation_units
+from machtrans.translate.schema import TranslationUnitRecord
 
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -114,6 +116,7 @@ def test_export_apply_and_verify_round_trip(tmp_path: Path) -> None:
     assert exported_count == 4
 
     exported_records = [json.loads(line) for line in export_jsonl.read_text(encoding="utf-8").splitlines()]
+    assert TranslationUnitRecord.model_validate(exported_records[0]).unit_id == "unit-0001"
     assert exported_records[0]["sentences"] == ["一、背景"]
     assert exported_records[1]["sentences"] == ["第一句。", "第二句。"]
 
@@ -167,6 +170,32 @@ def test_merge_translation_chunks(tmp_path: Path) -> None:
         '{"unit_id":"unit-0001"}',
         '{"unit_id":"unit-0002"}',
     ]
+
+
+def test_load_translation_records_validates_intermediate_jsonl(tmp_path: Path) -> None:
+    translations_jsonl = tmp_path / "translations.jsonl"
+    translations_jsonl.write_text(
+        json.dumps(
+            {
+                "unit_id": "unit-0001",
+                "location": "body/p[0]",
+                "raw_text": "原文",
+                "sentences": ["原文"],
+                "sentence_spans": [{"start": 0, "end": 2, "text": "原文"}],
+                "fr_sentences": "Texte source",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    try:
+        load_translation_records(translations_jsonl)
+    except ValueError as exc:
+        assert "invalid translation record" in str(exc)
+    else:
+        raise AssertionError("Expected invalid translation JSONL to fail validation")
 
 
 def _write_sample_docx(output_path: Path) -> None:

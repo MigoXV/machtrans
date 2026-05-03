@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from copy import deepcopy
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -16,24 +15,16 @@ from machtrans.docx.extractor import (
     w_tag,
 )
 from machtrans.docx.model import ParagraphFragment, TranslationRecord
+from machtrans.translate.schema import load_translation_unit_records
 
 
 def load_translation_records(jsonl_path: Path) -> dict[str, TranslationRecord]:
     records: dict[str, TranslationRecord] = {}
-    with jsonl_path.open("r", encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, start=1):
-            stripped = line.strip()
-            if not stripped:
-                continue
-            payload = json.loads(stripped)
-            unit_id = payload["unit_id"]
-            fr_sentences = payload.get("fr_sentences") or []
-            if not isinstance(fr_sentences, list):
-                raise ValueError(f"Line {line_number}: fr_sentences must be a list.")
-            records[unit_id] = TranslationRecord(
-                unit_id=unit_id,
-                fr_sentences=[str(item) for item in fr_sentences],
-            )
+    for record in load_translation_unit_records(jsonl_path):
+        records[record.unit_id] = TranslationRecord(
+            unit_id=record.unit_id,
+            fr_sentences=record.fr_sentences,
+        )
     return records
 
 

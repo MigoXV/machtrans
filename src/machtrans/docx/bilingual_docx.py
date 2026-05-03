@@ -1,20 +1,19 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from machtrans.docx.extractor import collect_package_report, extract_units
 from machtrans.docx.writer import apply_bilingual_translations, load_translation_records
+from machtrans.translate.schema import TranslationUnitRecord, write_translation_unit_records
 
 
 def export_translation_units(input_docx: Path, output_jsonl: Path) -> int:
     units = extract_units(input_docx)
-    output_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    with output_jsonl.open("w", encoding="utf-8") as handle:
-        for unit in units:
-            payload = unit.to_record()
-            payload["fr_sentences"] = []
-            handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    records = [
+        TranslationUnitRecord.model_validate({**unit.to_record(), "fr_sentences": []})
+        for unit in units
+    ]
+    write_translation_unit_records(output_jsonl, records)
     return len(units)
 
 
